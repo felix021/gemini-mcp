@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -122,6 +123,10 @@ func (r directRunner) register(ctx context.Context, server *mcp.Server) error {
 			if err := validateArgs(resolved, args); err != nil {
 				return toolError(fmt.Errorf("invalid arguments for %s: %w", tool.Name, err)), nil
 			}
+			args, err := workspaceArgs(r.agy.workspace, tool.Name, args)
+			if err != nil {
+				return toolError(err), nil
+			}
 			return r.invoke(ctx, nativeCall{Name: tool.Name, Args: args}), nil
 		})
 	}
@@ -140,6 +145,28 @@ func validateArgs(schema *jsonschema.Resolved, args json.RawMessage) error {
 		return errors.New("expected an object")
 	}
 	return schema.Validate(object)
+}
+
+func workspaceArgs(dir, tool string, args json.RawMessage) (json.RawMessage, error) {
+	switch tool {
+	case "read_file", "write_file", "edit_file":
+	default:
+		return args, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(args, &fields); err != nil {
+		return nil, err
+	}
+	var path string
+	if err := json.Unmarshal(fields["Path"], &path); err != nil || path == "" || filepath.IsAbs(path) {
+		return args, nil
+	}
+	absolute, err := json.Marshal(filepath.Join(dir, path))
+	if err != nil {
+		return nil, err
+	}
+	fields["Path"] = absolute
+	return json.Marshal(fields)
 }
 
 func (r directRunner) invoke(ctx context.Context, call nativeCall) *mcp.CallToolResult {

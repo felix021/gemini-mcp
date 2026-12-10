@@ -43,7 +43,7 @@ agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /
 
 ## 工具
 
-带 `agy_` 前缀的工具可以逐项调用。MCP 启动时从 `agy` 读取当前会话实际提供的工具定义，参数名和类型沿用 CLI。例如，调用 `agy_read_file` 时传入绝对路径 `Path`，也可以指定 `StartLine` 和 `EndLine`。
+带 `agy_` 前缀的工具可以逐项调用。MCP 启动时从 `agy` 读取当前会话实际提供的工具定义，参数名和类型沿用 CLI。例如，调用 `agy_read_file` 时传入项目内的相对路径或绝对路径 `Path`，也可以指定 `StartLine` 和 `EndLine`。读写和编辑工具的相对路径以配置的工作目录为基准。
 
 直接调用使用 [`agy` 的自定义 Gemini 兼容端点](https://antigravity.google/docs/cli/install/)。端点在本机临时启动，将 MCP 调用转换成一条明确的函数调用，再返回工具的结果。这里没有第二个模型参与决策。每次调用开启独立的 CLI 会话，因此任务或终端会话标识不保证能在后续 MCP 调用复用。
 
