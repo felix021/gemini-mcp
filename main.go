@@ -64,7 +64,8 @@ func serve() error {
 	}
 	server := newServer(runner)
 	if *directModel != "" && os.Getenv(childEnv) == "" {
-		direct := directRunner{agy: runner, model: *directModel, agent: *directAgent}
+		direct := &directRunner{agy: runner, model: *directModel, agent: *directAgent, ctx: ctx}
+		defer direct.close()
 		discovery, cancel := context.WithTimeout(ctx, 10*time.Second)
 		if err := direct.register(discovery, server); err != nil {
 			log.Printf("direct Antigravity tools unavailable: %v", err)
@@ -75,7 +76,7 @@ func serve() error {
 }
 
 func newServer(runner *agyRunner) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp", Version: "0.2.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp", Version: "0.3.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "antigravity_status", Description: "Check the local agy version and configured workspace. Does not start a model turn.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},

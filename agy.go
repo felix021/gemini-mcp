@@ -73,38 +73,32 @@ type streamEvent struct {
 	} `json:"result"`
 }
 
-func (r *agyRunner) execute(ctx context.Context, prompt string) (agyOutput, error) {
-	return r.executeConfigured(ctx, prompt, nil, nil)
-}
-
-func (r *agyRunner) executeConfigured(ctx context.Context, prompt string, flags, env []string) (agyOutput, error) {
+func (r *agyRunner) acquire(ctx context.Context) error {
 	if os.Getenv(childEnv) != "" {
-		return agyOutput{}, errors.New("nested Antigravity calls are disabled to prevent MCP recursion")
+		return errors.New("nested Antigravity calls are disabled to prevent MCP recursion")
 	}
 	select {
 	case r.busy <- struct{}{}:
-		defer func() { <-r.busy }()
+		return nil
 	case <-ctx.Done():
-		return agyOutput{}, ctx.Err()
+		return ctx.Err()
 	}
+}
 
+func (r *agyRunner) release() {
+	<-r.busy
+}
+
+func (r *agyRunner) command(ctx context.Context, args, env []string) (*exec.Cmd, error) {
 	binary, err := exec.LookPath(r.binary)
 	if err != nil {
-		return agyOutput{}, fmt.Errorf("locate agy: %w (set -agy to its absolute path)", err)
+		return nil, fmt.Errorf("locate agy: %w (set -agy to its absolute path)", err)
 	}
 	binary, err = filepath.Abs(binary)
 	if err != nil {
-		return agyOutput{}, err
+		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
-	defer cancel()
-	args := append([]string{"--output-format", "stream-json"}, flags...)
-	if prompt == "" {
-		args = append(args, "--input-format", "stream-json")
-	} else {
-		args = append(args, "--disable-slash-commands", "--print="+prompt)
-	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = r.workspace
 	cmd.Env = append(append(cmd.Environ(), env...), childEnv+"=1")
@@ -117,6 +111,26 @@ func (r *agyRunner) executeConfigured(ctx context.Context, prompt string, flags,
 		return err
 	}
 	cmd.WaitDelay = 2 * time.Second
+	return cmd, nil
+}
+
+func (r *agyRunner) execute(ctx context.Context, prompt string) (agyOutput, error) {
+	if err := r.acquire(ctx); err != nil {
+		return agyOutput{}, err
+	}
+	defer r.release()
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	args := []string{"--output-format", "stream-json"}
+	if prompt == "" {
+		args = append(args, "--input-format", "stream-json")
+	} else {
+		args = append(args, "--disable-slash-commands", "--print="+prompt)
+	}
+	cmd, err := r.command(ctx, args, nil)
+	if err != nil {
+		return agyOutput{}, err
+	}
 
 	stdout := boundedBuffer{limit: outputLimit}
 	stderr := boundedBuffer{limit: 8192}

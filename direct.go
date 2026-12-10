@@ -2,18 +2,16 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,6 +21,11 @@ type directRunner struct {
 	agy   *agyRunner
 	model string
 	agent string
+	ctx   context.Context
+
+	mu      sync.Mutex
+	session *directSession
+	closed  bool
 }
 
 type nativeTool struct {
@@ -48,9 +51,10 @@ type nativeCall struct {
 }
 
 type nativeResult struct {
-	Name     string            `json:"name"`
-	Response json.RawMessage   `json:"response"`
-	Parts    []json.RawMessage `json:"parts,omitempty"`
+	Name           string            `json:"name"`
+	Response       json.RawMessage   `json:"response"`
+	Parts          []json.RawMessage `json:"parts,omitempty"`
+	ConversationID string            `json:"conversationId,omitempty"`
 }
 
 type modelPart struct {
@@ -77,11 +81,11 @@ type modelRequest struct {
 }
 
 // agy sends the tools it can execute to a Gemini-compatible model endpoint.
-// Each endpoint below has one fixed reply: stop, or dispatch exactly one call
-// supplied by the MCP client. No general-purpose model runs inside the bridge.
+// Each turn dispatches at most one call supplied by the MCP client.
+// No general-purpose model runs inside the bridge.
 type localModel struct {
-	key  string
-	call *nativeCall
+	marker string
+	call   *nativeCall
 
 	mu     sync.Mutex
 	seen   bool
@@ -93,7 +97,7 @@ type localModel struct {
 
 var nativeName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,123}$`)
 
-func (r directRunner) register(ctx context.Context, server *mcp.Server) error {
+func (r *directRunner) register(ctx context.Context, server *mcp.Server) error {
 	probe, _, err := r.run(ctx, nil)
 	if err != nil {
 		return err
@@ -169,7 +173,7 @@ func workspaceArgs(dir, tool string, args json.RawMessage) (json.RawMessage, err
 	return json.Marshal(fields)
 }
 
-func (r directRunner) invoke(ctx context.Context, call nativeCall) *mcp.CallToolResult {
+func (r *directRunner) invoke(ctx context.Context, call nativeCall) *mcp.CallToolResult {
 	model, trace, err := r.run(ctx, &call)
 	if failure := nativeFailure(trace, call.Name); failure != nil {
 		return toolError(failure)
@@ -180,12 +184,14 @@ func (r directRunner) invoke(ctx context.Context, call nativeCall) *mcp.CallTool
 	if model.result == nil {
 		return toolError(fmt.Errorf("agy did not return a result for %s (conversation: %s)", call.Name, trace.ConversationID))
 	}
-	data, err := json.Marshal(model.result)
+	result := *model.result
+	result.ConversationID = trace.ConversationID
+	data, err := json.Marshal(&result)
 	if err != nil {
 		return toolError(err)
 	}
 	return &mcp.CallToolResult{
-		StructuredContent: model.result,
+		StructuredContent: &result,
 		Content:           []mcp.Content{&mcp.TextContent{Text: string(data)}},
 	}
 }
@@ -216,50 +222,12 @@ type directOutcome struct {
 	result *nativeResult
 }
 
-func (r directRunner) run(ctx context.Context, call *nativeCall) (directOutcome, agyOutput, error) {
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		return directOutcome{}, agyOutput{}, err
-	}
-	model := &localModel{key: rand.Text(), call: call}
-	server := &http.Server{Handler: model, ReadHeaderTimeout: 5 * time.Second}
-	exited := make(chan error, 1)
-	go func() { exited <- server.Serve(listener) }()
-
-	flags := []string{"--settings", `{"modelProvider":"gemini"}`, "--model", r.model}
-	if r.agent != "" {
-		flags = append(flags, "--agent", r.agent)
-	}
-	env := []string{
-		"GOOGLE_GEMINI_BASE_URL=http://" + listener.Addr().String(),
-		"GEMINI_API_KEY=" + model.key,
-		"GOOGLE_API_KEY=" + model.key,
-		"AGY_ADC_AUTH=false",
-	}
-	trace, runErr := r.agy.executeConfigured(ctx, "gemini-mcp local tool request", flags, env)
-	_ = server.Close()
-	if serveErr := <-exited; !errors.Is(serveErr, http.ErrServerClosed) && runErr == nil {
-		runErr = serveErr
-	}
-	model.mu.Lock()
-	defer model.mu.Unlock()
-	outcome := directOutcome{tools: model.tools, result: model.result}
-	if model.err != nil {
-		return outcome, trace, model.err
-	}
-	if runErr != nil {
-		if outcome.result != nil {
-			return outcome, trace, fmt.Errorf("agy returned a tool result but the session failed: %w", runErr)
-		}
-		return outcome, trace, runErr
-	}
-	if !model.seen {
-		return outcome, trace, errors.New("agy did not reach the local Gemini endpoint")
-	}
-	return outcome, trace, nil
+type localEndpoint struct {
+	key  string
+	turn atomic.Pointer[localModel]
 }
 
-func (m *localModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (m *localEndpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("x-goog-api-key")
 	if key == "" {
 		key = r.URL.Query().Get("key")
@@ -279,7 +247,10 @@ func (m *localModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid model request", http.StatusBadRequest)
 		return
 	}
-	part := m.reply(request)
+	part := modelPart{Text: "Local tool request finished."}
+	if turn := m.turn.Load(); turn != nil && turn.owns(request) {
+		part = turn.reply(request)
+	}
 	response := struct {
 		Candidates []modelCandidate `json:"candidates"`
 	}{Candidates: []modelCandidate{{
@@ -295,6 +266,21 @@ func (m *localModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(response)
+}
+
+func (m *localModel) owns(request modelRequest) bool {
+	for i := len(request.Contents) - 1; i >= 0; i-- {
+		content := request.Contents[i]
+		if content.Role != "user" {
+			continue
+		}
+		for _, part := range content.Parts {
+			if strings.Contains(part.Text, directPromptPrefix) {
+				return strings.Contains(part.Text, m.marker)
+			}
+		}
+	}
+	return false
 }
 
 func (m *localModel) reply(request modelRequest) modelPart {

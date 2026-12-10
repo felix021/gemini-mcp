@@ -45,7 +45,7 @@ agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /
 
 带 `agy_` 前缀的工具可以逐项调用。MCP 启动时从 `agy` 读取当前会话实际提供的工具定义，参数名和类型沿用 CLI。例如，调用 `agy_read_file` 时传入项目内的相对路径或绝对路径 `Path`，也可以指定 `StartLine` 和 `EndLine`。读写和编辑工具的相对路径以配置的工作目录为基准。
 
-直接调用使用 [`agy` 的自定义 Gemini 兼容端点](https://antigravity.google/docs/cli/install/)。端点在本机临时启动，将 MCP 调用转换成一条明确的函数调用，再返回工具的结果。这里没有第二个模型参与决策。每次调用开启独立的 CLI 会话，因此任务或终端会话标识不保证能在后续 MCP 调用复用。
+直接调用使用 [`agy` 的自定义 Gemini 兼容端点](https://antigravity.google/docs/cli/install/)。端点只监听本机，将 MCP 调用转换成一条明确的函数调用，再返回工具的结果。这里没有第二个模型参与决策。持续运行的 MCP 服务会按顺序在同一个 `agy` 会话执行直接调用，并返回 `conversationId`。例如，对于用 `agy_run_command` 启动的开发服务，可以把它返回的任务 ID 交给后续的 `agy_manage_task` 查询。需要连续操作的客户端须保留同一个 MCP 服务进程。工具调用超时会结束对应的 CLI 会话，下一次调用会开启新会话。
 
 已验证的 `agy 1.5.28` 默认会话公开了 18 个参数定义，包括 `read_file`、`write_file`、`edit_file` 和 `run_command`。启动日志里的清单还包含部分兼容名称和当前无法调用的工具。它们只有在会话公开相应参数定义时才会出现在 MCP 工具列表。可用 `-direct-agent <name>` 选择已配置的 Antigravity 自定义 agent，用 `-direct-model <label>` 调整用于本地端点的模型名。传入空的模型名可关闭直接调用。
 

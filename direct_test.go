@@ -47,3 +47,20 @@ func TestNativePermissionFailure(t *testing.T) {
 		t.Fatalf("failure: %v", failure)
 	}
 }
+
+func TestLocalEndpointRoutesOnlyCurrentTurn(t *testing.T) {
+	previous := modelContent{Role: "user", Parts: []modelPart{{Text: directPromptPrefix + "previous"}}}
+	current := modelContent{Role: "user", Parts: []modelPart{{Text: "<USER_REQUEST>\n" + directPromptPrefix + "current\n</USER_REQUEST>"}}}
+	returned := modelContent{Role: "user", Parts: []modelPart{{Text: "Tool result"}, {FunctionResponse: &nativeResult{Name: "read_file"}}}}
+	router := localModel{marker: directPromptPrefix + "current"}
+	if router.owns(modelRequest{Contents: []modelContent{previous}}) {
+		t.Fatal("accepted a request for the previous turn")
+	}
+	if !router.owns(modelRequest{Contents: []modelContent{previous, current, returned}}) {
+		t.Fatal("failed to associate a tool response with the current turn")
+	}
+	current.Parts[0].Text = directPromptPrefix + "next"
+	if router.owns(modelRequest{Contents: []modelContent{previous, current, returned}}) {
+		t.Fatal("accepted a request for a different turn")
+	}
+}
