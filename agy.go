@@ -43,6 +43,7 @@ type toolCall struct {
 	State      string `json:"state"`
 	Parameters any    `json:"parameters,omitempty"`
 	Output     any    `json:"output,omitempty"`
+	Error      any    `json:"error,omitempty"`
 }
 
 type streamEvent struct {
@@ -61,6 +62,7 @@ type streamEvent struct {
 			Name       string `json:"name"`
 			Parameters any    `json:"parameters"`
 			Output     any    `json:"output"`
+			Error      any    `json:"error"`
 		} `json:"tool_info"`
 	} `json:"step_update"`
 	Result *struct {
@@ -72,6 +74,10 @@ type streamEvent struct {
 }
 
 func (r *agyRunner) execute(ctx context.Context, prompt string) (agyOutput, error) {
+	return r.executeConfigured(ctx, prompt, nil, nil)
+}
+
+func (r *agyRunner) executeConfigured(ctx context.Context, prompt string, flags, env []string) (agyOutput, error) {
 	if os.Getenv(childEnv) != "" {
 		return agyOutput{}, errors.New("nested Antigravity calls are disabled to prevent MCP recursion")
 	}
@@ -93,7 +99,7 @@ func (r *agyRunner) execute(ctx context.Context, prompt string) (agyOutput, erro
 
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	args := []string{"--output-format", "stream-json"}
+	args := append([]string{"--output-format", "stream-json"}, flags...)
 	if prompt == "" {
 		args = append(args, "--input-format", "stream-json")
 	} else {
@@ -101,7 +107,7 @@ func (r *agyRunner) execute(ctx context.Context, prompt string) (agyOutput, erro
 	}
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.Dir = r.workspace
-	cmd.Env = append(cmd.Environ(), childEnv+"=1")
+	cmd.Env = append(append(cmd.Environ(), env...), childEnv+"=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -168,6 +174,9 @@ func parseStream(data []byte, expectResult bool) (agyOutput, error) {
 			}
 			if step.Info.Output != nil {
 				call.Output = step.Info.Output
+			}
+			if step.Info.Error != nil {
+				call.Error = step.Info.Error
 			}
 		case event.Event == "result" && event.Result != nil:
 			out.Status, out.Response = event.Result.Status, event.Result.Response

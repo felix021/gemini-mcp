@@ -38,6 +38,8 @@ func serve() error {
 	workspace := flag.String("workspace", "", "Directory in which agy runs (required)")
 	binary := flag.String("agy", "agy", "Path to the official Antigravity CLI")
 	timeout := flag.Duration("timeout", 3*time.Minute, "Maximum time for an Antigravity task")
+	directModel := flag.String("direct-model", "Gemini 3.6 Flash (Low)", "agy model label for the local tool endpoint (empty disables direct tools)")
+	directAgent := flag.String("direct-agent", "", "Optional agy custom agent to use for direct tool discovery and calls")
 	flag.Parse()
 	if flag.NArg() != 0 || *workspace == "" || *timeout <= 0 {
 		return errors.New("specify -workspace and a positive -timeout (see -help)")
@@ -60,11 +62,20 @@ func serve() error {
 	runner := &agyRunner{
 		binary: *binary, workspace: dir, timeout: *timeout, busy: make(chan struct{}, 1),
 	}
-	return newServer(runner).Run(ctx, &mcp.StdioTransport{})
+	server := newServer(runner)
+	if *directModel != "" && os.Getenv(childEnv) == "" {
+		direct := directRunner{agy: runner, model: *directModel, agent: *directAgent}
+		discovery, cancel := context.WithTimeout(ctx, 10*time.Second)
+		if err := direct.register(discovery, server); err != nil {
+			log.Printf("direct Antigravity tools unavailable: %v", err)
+		}
+		cancel()
+	}
+	return server.Run(ctx, &mcp.StdioTransport{})
 }
 
 func newServer(runner *agyRunner) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp", Version: "0.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp", Version: "0.2.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "antigravity_status", Description: "Check the local agy version and configured workspace. Does not start a model turn.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},

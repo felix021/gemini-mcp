@@ -1,6 +1,6 @@
 # gemini-mcp
 
-通过本地 MCP 把开发任务交给 Google Antigravity CLI（`agy`）。客户端提交任务后，`agy` 在指定目录里运行，并返回回答和 CLI 实际记录的工具调用。
+通过本地 MCP 调用 Google Antigravity CLI（`agy`）的工具，也可以提交完整的开发任务。CLI 在指定目录里执行，并返回工具的原始结果。
 
 ## 安装
 
@@ -43,17 +43,23 @@ agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /
 
 ## 工具
 
+带 `agy_` 前缀的工具可以逐项调用。MCP 启动时从 `agy` 读取当前会话实际提供的工具定义，参数名和类型沿用 CLI。例如，调用 `agy_read_file` 时传入绝对路径 `Path`，也可以指定 `StartLine` 和 `EndLine`。
+
+直接调用使用 [`agy` 的自定义 Gemini 兼容端点](https://antigravity.google/docs/cli/install/)。端点在本机临时启动，将 MCP 调用转换成一条明确的函数调用，再返回工具的结果。这里没有第二个模型参与决策。每次调用开启独立的 CLI 会话，因此任务或终端会话标识不保证能在后续 MCP 调用复用。
+
+已验证的 `agy 1.5.28` 默认会话公开了 18 个参数定义，包括 `read_file`、`write_file`、`edit_file` 和 `run_command`。启动日志里的清单还包含部分兼容名称和当前无法调用的工具。它们只有在会话公开相应参数定义时才会出现在 MCP 工具列表。可用 `-direct-agent <name>` 选择已配置的 Antigravity 自定义 agent，用 `-direct-model <label>` 调整用于本地端点的模型名。传入空的模型名可关闭直接调用。
+
 | MCP 工具 | 用途 |
 | --- | --- |
 | `antigravity_status` | 查询本机 `agy` 版本和工作目录 |
-| `antigravity_tools` | 启动 CLI 读取工具清单和权限模式，不发送模型提示 |
+| `antigravity_tools` | 读取 CLI 启动清单和权限模式，不发送模型提示 |
 | `antigravity_run` | 提交开发任务，返回回答、会话 ID、工具调用记录和当次工具清单 |
 
 比如让客户端调用 `antigravity_run`，请 Antigravity 阅读项目的 README 并说明如何运行测试。模型会自己选择工具，返回的 `calls` 字段记录 CLI 报告的调用。工具清单里的名称与运行时日志有时会使用不同的别名。
 
-[Antigravity 的公开 headless 接口](https://antigravity.google/docs/cli/headless/) 接受任务提示并报告工具调用过程，尚未提供逐个内置工具的直接调用入口。因此 MCP 客户端可以委托开发任务和查看工具清单，无法把清单里的每一项当成独立 MCP 工具调用。CLI 的 `SUCCESS` 表示本轮模型已完成回复，测试是否通过或文件是否确实修改，需要看工具记录和工作区结果。
+CLI 的 `SUCCESS` 表示本轮模型已完成回复，测试是否通过或文件是否确实修改，需要看工具记录和工作区结果。
 
-`-workspace` 设置 CLI 的工作目录。实际文件和命令的访问权由 [Antigravity 的权限设置](https://antigravity.google/docs/agent-permissions/) 决定。默认沿用 CLI 配置，遇到需要人工批准的操作时，可由用户在 Antigravity 中配置对应规则。服务每次只运行一个 Antigravity 会话，单次默认限时 3 分钟，可用 `-timeout 5m` 调整。
+`-workspace` 设置 CLI 的工作目录。实际文件和命令的访问权由 [Antigravity 的权限设置](https://antigravity.google/docs/agent-permissions/) 决定。服务沿用 CLI 的权限配置。若某项操作需要交互确认，headless CLI 会拒绝调用，并将原因返回给 MCP 客户端。可以在 Antigravity 中为需要运行的文件操作或命令配置具体的权限规则。服务每次只运行一个 Antigravity 会话，单次默认限时 3 分钟，可用 `-timeout 5m` 调整。
 
 ## 测试
 

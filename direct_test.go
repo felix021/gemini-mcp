@@ -1,0 +1,49 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestLocalModelDispatchesOnce(t *testing.T) {
+	const wire = `{"tools":[{"functionDeclarations":[{"name":"read_file","parametersJsonSchema":{"type":"object","properties":{"Path":{"type":"string"}},"required":["Path"],"additionalProperties":false}}]}]}`
+	var request modelRequest
+	if err := json.Unmarshal([]byte(wire), &request); err != nil {
+		t.Fatal(err)
+	}
+	call := nativeCall{Name: "read_file", Args: json.RawMessage(`{"Path":"/project/source.go"}`)}
+	model := localModel{call: &call}
+	if got := model.reply(request).FunctionCall; got == nil || got.Name != call.Name || string(got.Args) != string(call.Args) {
+		t.Fatalf("dispatched %+v", got)
+	}
+	if model.reply(request).FunctionCall != nil {
+		t.Fatal("repeated model request dispatched the tool again")
+	}
+	result := &nativeResult{Name: "read_file", Response: json.RawMessage(`{"output":"source"}`)}
+	request.Contents = []modelContent{{Parts: []modelPart{{FunctionResponse: result}}}}
+	if model.reply(request).FunctionCall != nil || model.result != result {
+		t.Fatalf("did not capture native result: %+v", model.result)
+	}
+
+	badCall := nativeCall{Name: "read_file", Args: json.RawMessage(`{"Path":17}`)}
+	reject := localModel{call: &badCall}
+	if reject.reply(request).FunctionCall != nil || reject.err == nil {
+		t.Fatal("local model dispatched arguments rejected by agy schema")
+	}
+}
+
+func TestNativePermissionFailure(t *testing.T) {
+	input := `{"event":"init","init":{"tools":["write_to_file"]}}
+{"event":"step_update","step_update":{"step_type":"tool","step_index":1,"state":"ERROR","tool_name":"write_file","tool_info":{"error":{"type":"TOOL_ERROR","message":"permission denied for /project/file.txt"}}}}
+{"event":"result","result":{"status":"SUCCESS","response":""}}
+`
+	trace, err := parseStream([]byte(input), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := nativeFailure(trace, "write_file")
+	if failure == nil || !strings.Contains(failure.Error(), "permission denied for /project/file.txt") {
+		t.Fatalf("failure: %v", failure)
+	}
+}
