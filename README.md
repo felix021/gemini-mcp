@@ -10,6 +10,30 @@
 go install github.com/felix021/gemini-mcp@latest
 ```
 
+## Gemini 桌面端本地开发
+
+在 Gemini Mac 打开 **Customize → Connectors → Custom → Local MCP**，填入名称、描述和启动命令。把命令中的两个路径换成本机的绝对路径。
+
+```sh
+/path/to/gemini-mcp -backend local -workspace /path/to/project -allow-command
+```
+
+打开 **Task**，在输入框输入 `@` 并选择这个连接器。可以请 Gemini 检查代码、修复问题并跑测试，或者按当前仓库配置提交和推送。Gemini 自己选择需要调用的工具。推送需要本机 Git 能访问目标远端。
+
+桌面端会在执行本地 MCP 工具前显示确认卡片。**Allow full file access** 调整连接器能访问的文件范围。可以在 **Settings → Personal Intelligence → Instructions for Gemini** 保存本地开发偏好，让 Gemini 自己处理常规决定，并在重要信息缺失或遇到实际阻塞时再提问。[Gemini 的任务权限说明](https://support.google.com/gemini/answer/18766567)
+
+### 本地工具
+
+| 本地工具 | 用途 |
+| --- | --- |
+| `workspace_status` | 查看后端和工作目录 |
+| `list_directory`、`find_file`、`search_directory` | 列出目录、按文件名查找、用正则搜索内容 |
+| `read_file` | 按行读取 UTF-8 文件 |
+| `write_file`、`edit_file` | 创建或覆盖文件、替换指定文本 |
+| `run_command` | 用 `command` 指定要执行的 shell 命令，返回输出和退出码 `exitCode` |
+
+文件工具的访问范围是 `-workspace`。`-allow-command` 会开放 `run_command`，它从项目目录启动 shell，使用当前用户的权限和客户端提供的运行环境。`-timeout` 可调整命令超时，默认为 3 分钟。
+
 ## Gemini CLI 本地开发
 
 安装 [Gemini CLI](https://geminicli.com/docs/get-started/installation/)，并在本机完成 [Gemini 认证](https://geminicli.com/docs/get-started/authentication/)。`local` 后端直接操作项目文件和启动本机命令，无需安装或登录 `agy`。
@@ -26,16 +50,6 @@ gemini --approval-mode=yolo --allowed-mcp-server-names=localdev
 YOLO 模式会自动审批当前会话的工具调用。请在自己信任的项目中启用。组织管理的 Gemini CLI 可能禁用 YOLO。[Gemini CLI 启动参数](https://geminicli.com/docs/reference/configuration/#command-line-arguments)
 
 可以在提示词里指定「用 `localdev` 的工具读代码、修改文件并运行测试」。`--allowed-mcp-server-names=localdev` 只加载该 MCP 服务，Gemini CLI 自带的工具由它自己的设置管理。
-
-| 本地工具 | 用途 |
-| --- | --- |
-| `workspace_status` | 查看后端和工作目录 |
-| `list_directory`、`find_file`、`search_directory` | 列出目录、按文件名查找、用正则搜索内容 |
-| `read_file` | 按行读取 UTF-8 文件 |
-| `write_file`、`edit_file` | 创建或覆盖文件、替换指定文本 |
-| `run_command` | 用 `command` 指定要执行的 shell 命令，返回输出和退出码 `exitCode` |
-
-文件工具的访问范围是 `-workspace`。`-allow-command` 会开放 `run_command`，它从项目目录启动 shell，使用当前用户的权限。`-timeout` 可调整命令超时，默认为 3 分钟。
 
 ## Antigravity 桥接
 
