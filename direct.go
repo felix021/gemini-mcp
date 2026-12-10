@@ -101,12 +101,12 @@ type localModel struct {
 
 var nativeName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
 
-func (r *directRunner) register(ctx context.Context, server *mcp.Server) error {
+func (r *directRunner) register(ctx context.Context, server *mcp.Server, names map[string]bool) (int, error) {
 	probe, _, err := r.run(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	names := make(map[string]bool)
+	startCount := len(names)
 	publish := func(name string, tool nativeTool, lazy *lazyMCPTool) {
 		if !nativeName.MatchString(name) || names[name] {
 			return
@@ -147,15 +147,15 @@ func (r *directRunner) register(ctx context.Context, server *mcp.Server) error {
 	for _, tool := range probe.tools {
 		publish("agy_"+tool.Name, tool, nil)
 	}
-	if names["agy_call_mcp_tool"] {
+	if slices.ContainsFunc(probe.tools, func(tool nativeTool) bool { return tool.Name == "call_mcp_tool" }) {
 		for _, proxy := range loadLazyMCP(probe.lazy) {
 			publish(proxy.target.name(), proxy.schema, &proxy.target)
 		}
 	}
-	if len(names) == 0 {
-		return errors.New("agy provided no compatible tool schemas")
+	if len(probe.tools) == 0 {
+		return 0, errors.New("agy provided no tool schemas")
 	}
-	return nil
+	return len(names) - startCount, nil
 }
 
 func validateArgs(schema *jsonschema.Resolved, args json.RawMessage) error {

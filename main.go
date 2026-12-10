@@ -40,6 +40,14 @@ func serve() error {
 	timeout := flag.Duration("timeout", 3*time.Minute, "Maximum time for an Antigravity task")
 	directModel := flag.String("direct-model", "Gemini 3.6 Flash (Low)", "agy model label for the local tool endpoint (empty disables direct tools)")
 	directAgent := flag.String("direct-agent", "", "Optional agy custom agent to use for direct tool discovery and calls")
+	var extraAgents []string
+	flag.Func("extra-direct-agent", "Discover additional tools from this agy custom agent (repeatable)", func(name string) error {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("an extra agent name is required")
+		}
+		extraAgents = append(extraAgents, name)
+		return nil
+	})
 	flag.Parse()
 	if flag.NArg() != 0 || *workspace == "" || *timeout <= 0 {
 		return errors.New("specify -workspace and a positive -timeout (see -help)")
@@ -64,19 +72,32 @@ func serve() error {
 	}
 	server := newServer(runner)
 	if *directModel != "" && os.Getenv(childEnv) == "" {
-		direct := &directRunner{agy: runner, model: *directModel, agent: *directAgent, ctx: ctx}
-		defer direct.close()
-		discovery, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if err := direct.register(discovery, server); err != nil {
-			log.Printf("direct Antigravity tools unavailable: %v", err)
+		registered := make(map[string]bool)
+		seenAgents := make(map[string]bool)
+		for _, agent := range append([]string{*directAgent}, extraAgents...) {
+			if seenAgents[agent] {
+				continue
+			}
+			seenAgents[agent] = true
+			direct := &directRunner{agy: runner, model: *directModel, agent: agent, ctx: ctx}
+			discovery, cancel := context.WithTimeout(ctx, 10*time.Second)
+			count, err := direct.register(discovery, server, registered)
+			cancel()
+			if err != nil {
+				log.Printf("direct Antigravity tools unavailable for agent %q: %v", agent, err)
+			}
+			if count == 0 {
+				direct.close()
+				continue
+			}
+			defer direct.close()
 		}
-		cancel()
 	}
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 
 func newServer(runner *agyRunner) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp", Version: "0.3.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp", Version: "0.4.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "antigravity_status", Description: "Check the local agy version and configured workspace. Does not start a model turn.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
