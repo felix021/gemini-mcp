@@ -35,9 +35,11 @@ func main() {
 }
 
 func serve() error {
-	workspace := flag.String("workspace", "", "Directory in which agy runs (required)")
+	workspace := flag.String("workspace", "", "Workspace directory (required)")
+	backend := flag.String("backend", "agy", "Tool backend: local or agy")
+	allowCommand := flag.Bool("allow-command", false, "Expose host shell commands in the local backend")
 	binary := flag.String("agy", "agy", "Path to the official Antigravity CLI")
-	timeout := flag.Duration("timeout", 3*time.Minute, "Maximum time for an Antigravity task")
+	timeout := flag.Duration("timeout", 3*time.Minute, "Maximum time for a task or command")
 	directModel := flag.String("direct-model", "Gemini 3.6 Flash (Low)", "agy model label for the local tool endpoint (empty disables direct tools)")
 	directAgent := flag.String("direct-agent", "", "Optional agy custom agent to use for direct tool discovery and calls")
 	var extraAgents []string
@@ -67,6 +69,21 @@ func serve() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	switch *backend {
+	case "local":
+		local, err := openLocalWorkspace(dir, *timeout)
+		if err != nil {
+			return err
+		}
+		defer local.root.Close()
+		return local.server(*allowCommand).Run(ctx, &mcp.StdioTransport{})
+	case "agy":
+		if *allowCommand {
+			return errors.New("-allow-command only applies to -backend local")
+		}
+	default:
+		return fmt.Errorf("unknown backend %q (use local or agy)", *backend)
+	}
 	runner := &agyRunner{
 		binary: *binary, workspace: dir, timeout: *timeout, busy: make(chan struct{}, 1),
 	}

@@ -1,14 +1,43 @@
 # gemini-mcp
 
-通过本地 MCP 调用 Google Antigravity CLI（`agy`）的工具，也可以提交完整的开发任务。CLI 在指定目录里执行，并返回工具的原始结果。
+为 Gemini 提供文件读写、搜索和命令执行等本地开发工具。MCP 默认兼容现有的 Antigravity CLI（`agy`）接入，使用 `-backend local` 可直接在项目里执行工具，由 Gemini 自己选择每一步。
 
 ## 安装
 
-需要 Go 1.25+、已登录的 [Antigravity CLI](https://antigravity.google/docs/cli/getting-started/) 和支持 stdio MCP 的客户端。已在 macOS 上验证。
+需要 Go 1.25+ 和支持 stdio MCP 的客户端。使用 Antigravity 桥接时还需要已登录的 [Antigravity CLI](https://antigravity.google/docs/cli/getting-started/)。
 
 ```sh
 go install github.com/felix021/gemini-mcp@latest
 ```
+
+## Gemini CLI 本地开发
+
+安装 [Gemini CLI](https://geminicli.com/docs/get-started/installation/)，并在本机完成 [Gemini 认证](https://geminicli.com/docs/get-started/authentication/)。`local` 后端直接操作项目文件和启动本机命令，无需安装或登录 `agy`。
+
+在项目根目录运行下列命令。把 `/path/to/gemini-mcp` 换成安装后的绝对路径。
+
+```sh
+gemini mcp add --scope project -- localdev /path/to/gemini-mcp \
+  -backend local -workspace "$PWD" -allow-command
+gemini mcp list
+gemini --approval-mode=yolo --allowed-mcp-server-names=localdev
+```
+
+首次打开项目时，Gemini CLI 会询问是否信任该目录。信任后，YOLO 模式会自动审批当前会话的工具调用。请在自己信任的项目中启用。组织管理的 Gemini CLI 可能禁用 YOLO。[Gemini CLI 启动参数](https://geminicli.com/docs/reference/configuration/#command-line-arguments)
+
+可以在提示词里指定「用 `localdev` 的工具读代码、修改文件并运行测试」。`--allowed-mcp-server-names=localdev` 只加载该 MCP 服务，Gemini CLI 自带的工具由它自己的设置管理。
+
+| 本地工具 | 用途 |
+| --- | --- |
+| `workspace_status` | 查看后端和工作目录 |
+| `list_directory`、`find_file`、`search_directory` | 列出目录、按文件名查找、用正则搜索内容 |
+| `read_file` | 按行读取 UTF-8 文件 |
+| `write_file`、`edit_file` | 创建或覆盖文件、替换指定文本 |
+| `run_command` | 运行测试、构建、Git 等 shell 命令，并返回输出和退出码 |
+
+文件工具的访问范围是 `-workspace`。`-allow-command` 会开放 `run_command`，它从项目目录启动 shell，使用当前用户的权限。`-timeout` 可调整命令超时，默认为 3 分钟。
+
+## Antigravity 桥接
 
 ### Gemini Mac
 
@@ -41,7 +70,7 @@ Gemini CLI 也可用 [`gemini mcp add`](https://google-gemini.github.io/gemini-c
 agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /path/to/agy
 ```
 
-## 工具
+### 工具
 
 带 `agy_` 前缀的工具可以逐项调用。MCP 启动时从 `agy` 读取当前会话实际提供的工具定义，参数名和类型沿用 CLI。例如，调用 `agy_read_file` 时传入项目内的相对路径或绝对路径 `Path`，也可以指定 `StartLine` 和 `EndLine`。读写和编辑工具的相对路径以配置的工作目录为基准。
 

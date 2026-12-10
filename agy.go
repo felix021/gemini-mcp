@@ -99,9 +99,14 @@ func (r *agyRunner) command(ctx context.Context, args, env []string) (*exec.Cmd,
 		return nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd := processCommand(ctx, binary, args...)
 	cmd.Dir = r.workspace
 	cmd.Env = append(append(cmd.Environ(), env...), childEnv+"=1")
+	return cmd, nil
+}
+
+func processCommand(ctx context.Context, binary string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
@@ -111,7 +116,7 @@ func (r *agyRunner) command(ctx context.Context, args, env []string) (*exec.Cmd,
 		return err
 	}
 	cmd.WaitDelay = 2 * time.Second
-	return cmd, nil
+	return cmd
 }
 
 func (r *agyRunner) execute(ctx context.Context, prompt string) (agyOutput, error) {
