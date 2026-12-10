@@ -55,6 +55,33 @@ agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /
 
 `agy` 默认按需加载已连接 MCP 服务的工具。桥接会读取当前会话启用的工具及其本地参数定义，按 `agy_mcp_<服务名>.<工具名>` 注册。图片和音频会作为 MCP 内容返回，例如桌面工具返回的截图。调用由 Antigravity 的 `call_mcp_tool` 转发，沿用该 CLI 的 `mcp(服务名/工具名)` 权限规则，也会在执行前确认工具仍启用。工具已禁用或 CLI 未提供参数定义时，不会注册。重启桥接可重新发现工具。[Antigravity MCP 工具加载文档](https://antigravity.google/docs/cli/mcp/)
 
+### 浏览器开发工具
+
+Antigravity CLI 的 [`/browser` 命令](https://antigravity.google/docs/commands/browser/) 使用 Chrome DevTools MCP。要通过本桥接逐项调用浏览器工具，可以把以下条目合并进目标工作区的 `.agents/mcp_config.json`。运行环境需有可执行的 `npx` 和 Chrome。
+
+```json
+{
+  "mcpServers": {
+    "chrome-devtools": {
+      "command": "npx",
+      "args": [
+        "--yes",
+        "chrome-devtools-mcp@1.16.0",
+        "--headless",
+        "--isolated",
+        "--no-usage-statistics",
+        "--no-performance-crux"
+      ],
+      "env": {
+        "CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY": "1"
+      }
+    }
+  }
+}
+```
+
+这组参数启动一个使用临时配置的独立 Chrome 进程。桥接发现后会列出 `agy_mcp_chrome-devtools.new_page`、`agy_mcp_chrome-devtools.take_snapshot` 等工具。先用 `new_page` 打开本地页面，再用返回的数字 ID 作为 `pageId` 查询页面、控制台或截图。若 `agy` 只返回本次工具调用的截图文件路径，桥接会通过 `agy` 读取该文件并附上图片。仍按 CLI 设置中的 `mcp(chrome-devtools/工具名)` 权限执行。[Chrome DevTools MCP 配置说明](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/configuration.md)
+
 ### 会话与任务
 
 | MCP 工具 | 用途 |

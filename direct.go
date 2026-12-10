@@ -204,6 +204,9 @@ func (r *directRunner) invoke(ctx context.Context, call nativeCall) *mcp.CallToo
 	}
 	result := *model.result
 	result.ConversationID = trace.ConversationID
+	if len(result.Parts) == 0 && call.Name != "read_file" {
+		result.Parts = r.readOffloadedImage(ctx, call.Name, trace, result.Response)
+	}
 	content, err := result.content()
 	if err != nil {
 		return toolError(err)
