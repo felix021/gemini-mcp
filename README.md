@@ -18,7 +18,7 @@ go install github.com/felix021/gemini-mcp@latest
 /path/to/gemini-mcp -backend local -workspace /path/to/project -allow-command
 ```
 
-打开 **Task**，在输入框输入 `@` 并选择这个连接器。可以请 Gemini 检查代码、修复问题并跑测试，或者按当前仓库配置提交和推送。Gemini 自己选择需要调用的工具。推送需要本机 Git 能访问目标远端。
+打开 **Task**，在输入框输入 `@` 并选择这个连接器。可以请 Gemini 检查代码、修复问题并跑测试，或者按当前仓库配置提交和推送。Gemini 自己选择需要调用的工具。通过 SSH 推送到 GitHub 时，还需要桌面端启动的 Git 能读取主机校验配置并使用已授权的 SSH 身份。连接器的运行环境决定普通终端的 Git 配置和身份能否在这里使用。
 
 桌面端会在执行本地 MCP 工具前显示确认卡片。**Allow full file access** 调整连接器能访问的文件范围。可以在 **Settings → Personal Intelligence → Instructions for Gemini** 保存本地开发偏好，让 Gemini 自己处理常规决定，并在重要信息缺失或遇到实际阻塞时再提问。[Gemini 的任务权限说明](https://support.google.com/gemini/answer/18766567)
 
