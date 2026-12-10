@@ -204,14 +204,45 @@ func (r *directRunner) invoke(ctx context.Context, call nativeCall) *mcp.CallToo
 	}
 	result := *model.result
 	result.ConversationID = trace.ConversationID
-	data, err := json.Marshal(&result)
+	content, err := result.content()
 	if err != nil {
 		return toolError(err)
 	}
-	return &mcp.CallToolResult{
-		StructuredContent: &result,
-		Content:           []mcp.Content{&mcp.TextContent{Text: string(data)}},
+	return &mcp.CallToolResult{StructuredContent: &result, Content: content}
+}
+
+func (r nativeResult) content() ([]mcp.Content, error) {
+	content := make([]mcp.Content, 1, 1+len(r.Parts))
+	parts := r.Parts
+	// Preserve the full result in StructuredContent. Avoid repeating the
+	// binary data in the text block when there is a typed MCP content block.
+	r.Parts = nil
+	for _, part := range parts {
+		var media struct {
+			Inline struct {
+				MIMEType string `json:"mimeType"`
+				Data     []byte `json:"data"`
+			} `json:"inlineData"`
+		}
+		if err := json.Unmarshal(part, &media); err != nil || len(media.Inline.Data) == 0 {
+			r.Parts = append(r.Parts, part)
+			continue
+		}
+		switch {
+		case strings.HasPrefix(media.Inline.MIMEType, "image/"):
+			content = append(content, &mcp.ImageContent{MIMEType: media.Inline.MIMEType, Data: media.Inline.Data})
+		case strings.HasPrefix(media.Inline.MIMEType, "audio/"):
+			content = append(content, &mcp.AudioContent{MIMEType: media.Inline.MIMEType, Data: media.Inline.Data})
+		default:
+			r.Parts = append(r.Parts, part)
+		}
 	}
+	data, err := json.Marshal(&r)
+	if err != nil {
+		return nil, err
+	}
+	content[0] = &mcp.TextContent{Text: string(data)}
+	return content, nil
 }
 
 func nativeFailure(trace agyOutput, name string) error {

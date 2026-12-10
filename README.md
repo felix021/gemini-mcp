@@ -51,7 +51,7 @@ agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /
 
 ### Antigravity 已连接的 MCP 服务
 
-`agy` 默认按需加载已连接 MCP 服务的工具。桥接会读取当前会话启用的工具及其本地参数定义，按 `agy_mcp_<服务名>.<工具名>` 注册。调用由 Antigravity 的 `call_mcp_tool` 转发，沿用该 CLI 的 `mcp(服务名/工具名)` 权限规则，也会在执行前确认工具仍启用。工具已禁用或 CLI 未提供参数定义时，不会注册。重启桥接可重新发现工具。[Antigravity MCP 工具加载文档](https://antigravity.google/docs/cli/mcp/)
+`agy` 默认按需加载已连接 MCP 服务的工具。桥接会读取当前会话启用的工具及其本地参数定义，按 `agy_mcp_<服务名>.<工具名>` 注册。图片和音频会作为 MCP 内容返回，例如桌面工具返回的截图。调用由 Antigravity 的 `call_mcp_tool` 转发，沿用该 CLI 的 `mcp(服务名/工具名)` 权限规则，也会在执行前确认工具仍启用。工具已禁用或 CLI 未提供参数定义时，不会注册。重启桥接可重新发现工具。[Antigravity MCP 工具加载文档](https://antigravity.google/docs/cli/mcp/)
 
 ### 会话与任务
 
