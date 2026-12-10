@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestLocalWorkspacePathBoundaryAndAtomicEdit(t *testing.T) {
@@ -64,5 +66,59 @@ func TestLocalCommandReturnsOutputOnNonzeroExit(t *testing.T) {
 	})
 	if err != nil || result.ExitCode != 7 || result.Stdout != "test output" || result.Stderr != "test failure" || result.TimedOut {
 		t.Fatalf("run command: %+v, %v", result, err)
+	}
+}
+
+func TestLocalMCPArgumentNames(t *testing.T) {
+	ctx := t.Context()
+	workspace, err := openLocalWorkspace(t.TempDir(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workspace.root.Close()
+	if err := workspace.root.WriteFile("example.txt", []byte("first\nsecond\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	serverSession, err := workspace.server(true).Connect(ctx, serverTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer serverSession.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "local-test"}, nil)
+	clientSession, err := client.Connect(ctx, clientTransport, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clientSession.Close()
+
+	cases := []struct {
+		tool string
+		args map[string]any
+		key  string
+		want string
+	}{
+		{"read_file", map[string]any{"path": "example.txt", "startLine": 2}, "content", "second"},
+		{"read_file", map[string]any{"Path": "example.txt", "StartLine": 2}, "content", "second"},
+		{"run_command", map[string]any{"command": "printf accepted"}, "stdout", "accepted"},
+		{"run_command", map[string]any{"CommandLine": "printf accepted"}, "stdout", "accepted"},
+	}
+	for _, tc := range cases {
+		result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+		if err != nil || result.IsError {
+			t.Fatalf("%s with %v: %+v, %v", tc.tool, tc.args, result, err)
+		}
+		data, ok := result.StructuredContent.(map[string]any)
+		if !ok || data[tc.key] != tc.want {
+			t.Fatalf("%s with %v: got %v, want %q", tc.tool, tc.args, data[tc.key], tc.want)
+		}
+	}
+
+	result, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "run_command",
+		Arguments: map[string]any{"command": "exit 1", "CommandLine": "exit 2"},
+	})
+	if err == nil && !result.IsError {
+		t.Fatal("accepted conflicting shell commands")
 	}
 }

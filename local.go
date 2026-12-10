@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -49,7 +50,8 @@ type localStatus struct {
 }
 
 func (w *localWorkspace) server(allowCommand bool) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp-local", Version: "0.5.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "gemini-mcp-local", Version: "0.5.1"}, nil)
+	server.AddReceivingMiddleware(acceptLegacyLocalArguments)
 	readOnly, localOnly := true, false
 	query := &mcp.ToolAnnotations{ReadOnlyHint: readOnly, OpenWorldHint: &localOnly}
 	addLocalTool(server, "workspace_status", "Get the direct local backend name and absolute workspace path.", query,
@@ -60,12 +62,52 @@ func (w *localWorkspace) server(allowCommand bool) *mcp.Server {
 	addLocalTool(server, "list_directory", "List entries in a directory in the workspace.", query, w.listDirectory)
 	addLocalTool(server, "find_file", "Find workspace files by a filename glob.", query, w.findFile)
 	addLocalTool(server, "search_directory", "Search matching lines in workspace files using a Go regular expression.", query, w.searchDirectory)
-	addLocalTool(server, "write_file", "Create a UTF-8 text file in the workspace. Set Overwrite to replace an existing file.", nil, w.writeFile)
-	addLocalTool(server, "edit_file", "Replace an exact text match in a workspace file. A repeated target requires ReplaceAll.", nil, w.editFile)
+	addLocalTool(server, "write_file", "Create a UTF-8 text file in the workspace. Set overwrite to replace an existing file.", nil, w.writeFile)
+	addLocalTool(server, "edit_file", "Replace an exact text match in a workspace file. A repeated target requires replaceAll.", nil, w.editFile)
 	if allowCommand {
 		addLocalTool(server, "run_command", "Run a shell command as the local user, starting in the workspace. Check exitCode and timedOut to determine whether the command passed.", nil, w.runCommand)
 	}
 	return server
+}
+
+// Normalize the original field names before the SDK validates the advertised schema.
+func acceptLegacyLocalArguments(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+		call, ok := request.(*mcp.CallToolRequest)
+		if !ok || call.Params == nil {
+			return next(ctx, method, request)
+		}
+		var args map[string]json.RawMessage
+		if json.Unmarshal(call.Params.Arguments, &args) != nil {
+			return next(ctx, method, request)
+		}
+		changed := false
+		for key, value := range args {
+			name := key
+			if key != "" && key[0] >= 'A' && key[0] <= 'Z' {
+				name = strings.ToLower(key[:1]) + key[1:]
+			}
+			if call.Params.Name == "run_command" && name == "commandLine" {
+				name = "command"
+			}
+			if name != key {
+				if _, exists := args[name]; exists {
+					return nil, fmt.Errorf("use only one spelling of %q", name)
+				}
+				delete(args, key)
+				args[name] = value
+				changed = true
+			}
+		}
+		if changed {
+			rewritten, err := json.Marshal(args)
+			if err != nil {
+				return nil, err
+			}
+			call.Params.Arguments = rewritten
+		}
+		return next(ctx, method, request)
+	}
 }
 
 func addLocalTool[I, O any](server *mcp.Server, name, description string, annotations *mcp.ToolAnnotations, fn func(context.Context, I) (O, error)) {
@@ -118,9 +160,9 @@ func (w *localWorkspace) readText(path string) ([]byte, error) {
 }
 
 type readFileInput struct {
-	Path      string `json:"Path" jsonschema:"Workspace-relative or absolute path to a text file."`
-	StartLine int    `json:"StartLine,omitempty" jsonschema:"First line to read (1-based). Defaults to line 1."`
-	EndLine   int    `json:"EndLine,omitempty" jsonschema:"Last line to read (inclusive). Omit to read through the end or response limit."`
+	Path      string `json:"path" jsonschema:"Workspace-relative or absolute path to a text file."`
+	StartLine int    `json:"startLine,omitempty" jsonschema:"First line to read (1-based). Defaults to line 1."`
+	EndLine   int    `json:"endLine,omitempty" jsonschema:"Last line to read (inclusive). Omit to read through the end or response limit."`
 }
 
 type readFileOutput struct {
@@ -184,16 +226,16 @@ func textLines(data []byte) [][]byte {
 }
 
 type writeFileInput struct {
-	Path      string `json:"Path" jsonschema:"Workspace-relative or absolute path."`
-	Content   string `json:"Content" jsonschema:"Complete UTF-8 file contents."`
-	Overwrite bool   `json:"Overwrite,omitempty" jsonschema:"Replace an existing regular file."`
+	Path      string `json:"path" jsonschema:"Workspace-relative or absolute path."`
+	Content   string `json:"content" jsonschema:"Complete UTF-8 file contents."`
+	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"Replace an existing regular file."`
 }
 
 type editFileInput struct {
-	Path        string `json:"Path" jsonschema:"Workspace-relative or absolute path."`
-	Target      string `json:"Target" jsonschema:"Exact existing text, including whitespace."`
-	Replacement string `json:"Replacement" jsonschema:"New text. An empty value deletes the target."`
-	ReplaceAll  bool   `json:"ReplaceAll,omitempty" jsonschema:"Replace every occurrence of Target."`
+	Path        string `json:"path" jsonschema:"Workspace-relative or absolute path."`
+	Target      string `json:"target" jsonschema:"Exact existing text, including whitespace."`
+	Replacement string `json:"replacement" jsonschema:"New text. An empty value deletes the target."`
+	ReplaceAll  bool   `json:"replaceAll,omitempty" jsonschema:"Replace every occurrence of target."`
 }
 
 type mutationOutput struct {
@@ -217,7 +259,7 @@ func (w *localWorkspace) writeFile(_ context.Context, in writeFileInput) (mutati
 
 func (w *localWorkspace) editFile(_ context.Context, in editFileInput) (mutationOutput, error) {
 	if in.Target == "" {
-		return mutationOutput{}, errors.New("Target must not be empty")
+		return mutationOutput{}, errors.New("target must not be empty")
 	}
 	path, err := w.relative(in.Path)
 	if err != nil {
@@ -232,7 +274,7 @@ func (w *localWorkspace) editFile(_ context.Context, in editFileInput) (mutation
 	target := []byte(in.Target)
 	count := bytes.Count(data, target)
 	if count == 0 || count > 1 && !in.ReplaceAll {
-		return mutationOutput{}, fmt.Errorf("found %d matches for Target", count)
+		return mutationOutput{}, fmt.Errorf("found %d matches for target", count)
 	}
 	if len(data)+count*(len(in.Replacement)-len(target)) > localFileLimit {
 		return mutationOutput{}, errors.New("edited file would exceed 4 MiB")
@@ -254,7 +296,7 @@ func (w *localWorkspace) replaceFile(path string, data []byte, overwrite bool) e
 	}
 	exists := err == nil
 	if exists && (!overwrite || !info.Mode().IsRegular()) {
-		return errors.New("destination exists; Overwrite only applies to regular files")
+		return errors.New("destination exists; overwrite only applies to regular files")
 	}
 	dir := filepath.Dir(path)
 	if err := w.root.MkdirAll(dir, 0o755); err != nil {
@@ -285,8 +327,8 @@ func (w *localWorkspace) replaceFile(path string, data []byte, overwrite bool) e
 }
 
 type commandInput struct {
-	CommandLine      string `json:"CommandLine" jsonschema:"Shell command to execute."`
-	WorkingDirectory string `json:"WorkingDirectory,omitempty" jsonschema:"Working directory inside the workspace. Defaults to the workspace."`
+	CommandLine      string `json:"command" jsonschema:"Shell command to execute."`
+	WorkingDirectory string `json:"workingDirectory,omitempty" jsonschema:"Working directory inside the workspace. Defaults to the workspace."`
 }
 
 type commandOutput struct {
@@ -299,7 +341,7 @@ type commandOutput struct {
 
 func (w *localWorkspace) runCommand(ctx context.Context, in commandInput) (commandOutput, error) {
 	if strings.TrimSpace(in.CommandLine) == "" {
-		return commandOutput{}, errors.New("CommandLine must not be empty")
+		return commandOutput{}, errors.New("command must not be empty")
 	}
 	path, err := w.relative(in.WorkingDirectory)
 	if err != nil {

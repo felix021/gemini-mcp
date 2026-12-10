@@ -11,7 +11,7 @@ import (
 const localResultLimit = 200
 
 type directoryInput struct {
-	Path string `json:"Path,omitempty" jsonschema:"Directory inside the workspace. Defaults to the workspace."`
+	Path string `json:"path,omitempty" jsonschema:"Directory inside the workspace. Defaults to the workspace."`
 }
 
 type directoryOutput struct {
@@ -41,8 +41,8 @@ func (w *localWorkspace) listDirectory(_ context.Context, in directoryInput) (di
 }
 
 type findFileInput struct {
-	Path    string `json:"Path,omitempty" jsonschema:"Starting directory. Defaults to the workspace."`
-	Pattern string `json:"Pattern" jsonschema:"Filename glob, for example *.go. Matches the basename."`
+	Path    string `json:"path,omitempty" jsonschema:"Starting directory. Defaults to the workspace."`
+	Pattern string `json:"pattern" jsonschema:"Filename glob, for example *.go. Matches the basename."`
 }
 
 type findFileOutput struct {
@@ -52,7 +52,7 @@ type findFileOutput struct {
 
 func (w *localWorkspace) findFile(ctx context.Context, in findFileInput) (findFileOutput, error) {
 	if in.Pattern == "" {
-		return findFileOutput{}, errors.New("Pattern must not be empty")
+		return findFileOutput{}, errors.New("pattern must not be empty")
 	}
 	if _, err := filepath.Match(in.Pattern, ""); err != nil {
 		return findFileOutput{}, err
@@ -74,9 +74,9 @@ func (w *localWorkspace) findFile(ctx context.Context, in findFileInput) (findFi
 }
 
 type searchInput struct {
-	Path     string `json:"Path,omitempty" jsonschema:"Starting directory. Defaults to the workspace."`
-	Pattern  string `json:"Pattern" jsonschema:"Go regular expression to match in file lines."`
-	FileGlob string `json:"FileGlob,omitempty" jsonschema:"Optional filename glob, for example *.go."`
+	Path     string `json:"path,omitempty" jsonschema:"Starting directory. Defaults to the workspace."`
+	Pattern  string `json:"pattern" jsonschema:"Go regular expression to match in file lines."`
+	FileGlob string `json:"fileGlob,omitempty" jsonschema:"Optional filename glob, for example *.go."`
 }
 
 type searchMatch struct {
@@ -92,7 +92,7 @@ type searchOutput struct {
 
 func (w *localWorkspace) searchDirectory(ctx context.Context, in searchInput) (searchOutput, error) {
 	if in.Pattern == "" {
-		return searchOutput{}, errors.New("Pattern must not be empty")
+		return searchOutput{}, errors.New("pattern must not be empty")
 	}
 	re, err := regexp.Compile(in.Pattern)
 	if err != nil {

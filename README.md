@@ -33,7 +33,7 @@ YOLO 模式会自动审批当前会话的工具调用。请在自己信任的项
 | `list_directory`、`find_file`、`search_directory` | 列出目录、按文件名查找、用正则搜索内容 |
 | `read_file` | 按行读取 UTF-8 文件 |
 | `write_file`、`edit_file` | 创建或覆盖文件、替换指定文本 |
-| `run_command` | 运行测试、构建、Git 等 shell 命令，并返回输出和退出码 |
+| `run_command` | 用 `command` 指定要执行的 shell 命令，返回输出和退出码 `exitCode` |
 
 文件工具的访问范围是 `-workspace`。`-allow-command` 会开放 `run_command`，它从项目目录启动 shell，使用当前用户的权限。`-timeout` 可调整命令超时，默认为 3 分钟。
 
