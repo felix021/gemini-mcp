@@ -14,16 +14,16 @@ go install github.com/felix021/gemini-mcp@latest
 
 安装 [Gemini CLI](https://geminicli.com/docs/get-started/installation/)，并在本机完成 [Gemini 认证](https://geminicli.com/docs/get-started/authentication/)。`local` 后端直接操作项目文件和启动本机命令，无需安装或登录 `agy`。
 
-在项目根目录运行下列命令。把 `/path/to/gemini-mcp` 换成安装后的绝对路径。
+先在项目根目录启动一次 `gemini`，确认信任该目录后退出。然后运行下列命令，把 `/path/to/gemini-mcp` 换成安装后的绝对路径。
 
 ```sh
-gemini mcp add --scope project -- localdev /path/to/gemini-mcp \
+gemini mcp add --scope project localdev /path/to/gemini-mcp -- \
   -backend local -workspace "$PWD" -allow-command
 gemini mcp list
 gemini --approval-mode=yolo --allowed-mcp-server-names=localdev
 ```
 
-首次打开项目时，Gemini CLI 会询问是否信任该目录。信任后，YOLO 模式会自动审批当前会话的工具调用。请在自己信任的项目中启用。组织管理的 Gemini CLI 可能禁用 YOLO。[Gemini CLI 启动参数](https://geminicli.com/docs/reference/configuration/#command-line-arguments)
+YOLO 模式会自动审批当前会话的工具调用。请在自己信任的项目中启用。组织管理的 Gemini CLI 可能禁用 YOLO。[Gemini CLI 启动参数](https://geminicli.com/docs/reference/configuration/#command-line-arguments)
 
 可以在提示词里指定「用 `localdev` 的工具读代码、修改文件并运行测试」。`--allowed-mcp-server-names=localdev` 只加载该 MCP 服务，Gemini CLI 自带的工具由它自己的设置管理。
 
