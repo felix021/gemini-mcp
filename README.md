@@ -22,7 +22,7 @@ go install github.com/felix021/gemini-mcp@latest
 
 也可以让本地 MCP 负责读写文件和运行测试，使用 Gemini Mac 内置的 `@Git` 处理 Git 操作。内置 Git 已验证可以把原始提交推送到本机测试远端，并通过 SSH 从 GitHub 拉取。连接后，在任务里附上项目文件夹并选择 `@Git`。查分支、拉取和推送仍可能出现确认卡片。
 
-桌面端会在执行本地 MCP 工具前显示确认卡片。**Allow full file access** 调整连接器能访问的文件范围。可以在 **Settings → Personal Intelligence → Instructions for Gemini** 保存本地开发偏好，让 Gemini 自己处理常规决定，并在重要信息缺失或遇到实际阻塞时再提问。[Gemini 的任务权限说明](https://support.google.com/gemini/answer/18766567)
+普通聊天里选择本地 MCP 后，桌面端会以 **Task** 模式执行。实测只读调用也会显示确认卡片。**Allow full file access** 调整连接器能访问的文件范围。可以在 **Settings → Personal Intelligence → Instructions for Gemini** 保存本地开发偏好，让 Gemini 自己处理常规决定，并在重要信息缺失或遇到实际阻塞时再提问。[Gemini 的任务权限说明](https://support.google.com/gemini/answer/18766567)
 
 ### 本地工具
 
