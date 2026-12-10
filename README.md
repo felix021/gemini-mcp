@@ -18,7 +18,7 @@ go install github.com/felix021/gemini-mcp@latest
 /path/to/gemini-mcp -workspace /path/to/project -agy /path/to/agy
 ```
 
-Gemini Mac 默认只让本地 MCP 访问已连接的文件夹。如果连接器无法启动，先确认工作目录以及 CLI 所需的本地配置和登录状态能被读取。连接器也有 **Allow full file access** 选项，由用户在设置时决定是否启用。连接后，在新对话中用 `@` 选择 `gemini-mcp` 并请求调用 `antigravity_status`。
+Gemini Mac 默认只让本地 MCP 访问已连接的文件夹。如果连接器无法启动，先确认工作目录以及 CLI 所需的本地配置和登录状态能被读取。连接器也有 **Allow full file access** 选项，由用户在设置时决定是否启用。连接后，切到 **Task**，输入 `@Computer use` 并要求使用 `gemini-mcp` 调用 `antigravity_status`。如果 Gemini 显示工具确认卡片，在卡片上点 **Allow** 后才会执行。
 
 ### Gemini CLI 和其他 stdio 客户端
 
