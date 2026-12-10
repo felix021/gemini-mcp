@@ -10,6 +10,18 @@
 go install github.com/felix021/gemini-mcp@latest
 ```
 
+### Gemini Mac
+
+打开 **Customize → Connectors → Custom → Local MCP**，填入名称、描述和启动命令。将命令里的三个路径换成自己的绝对路径。
+
+```sh
+/path/to/gemini-mcp -workspace /path/to/project -agy /path/to/agy
+```
+
+Gemini Mac 默认只让本地 MCP 访问已连接的文件夹。如果连接器无法启动，先确认工作目录以及 CLI 所需的本地配置和登录状态能被读取。连接器也有 **Allow full file access** 选项，由用户在设置时决定是否启用。连接后，在新对话中用 `@` 选择 `gemini-mcp` 并请求调用 `antigravity_status`。
+
+### Gemini CLI 和其他 stdio 客户端
+
 在客户端的 MCP 配置中添加以下条目，并替换三个绝对路径。
 
 ```json
@@ -28,8 +40,6 @@ Gemini CLI 也可用 [`gemini mcp add`](https://google-gemini.github.io/gemini-c
 ```sh
 agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /path/to/agy
 ```
-
-Gemini Mac 的 `@Computer` 和 Gemini CLI 是不同客户端。Google 的 [Gemini 自定义连接器说明](https://support.google.com/gemini/answer/17209137) 描述的是通过 URL 接入的连接器。本项目提供本地 stdio 服务，以上客户端配置不代表 Gemini Mac 会加载它。
 
 ## 工具
 
