@@ -49,6 +49,12 @@ agy mcp add -- gemini-mcp /path/to/gemini-mcp -workspace /path/to/project -agy /
 
 已验证的 `agy 1.5.28` 默认会话公开了 18 个参数定义，包括 `read_file`、`write_file`、`edit_file` 和 `run_command`。启动日志里的清单还包含部分兼容名称和当前无法调用的工具。它们只有在会话公开相应参数定义时才会出现在 MCP 工具列表。可用 `-direct-agent <name>` 选择已配置的 Antigravity 自定义 agent，用 `-direct-model <label>` 调整用于本地端点的模型名。传入空的模型名可关闭直接调用。
 
+### Antigravity 已连接的 MCP 服务
+
+`agy` 默认按需加载已连接 MCP 服务的工具。桥接会读取当前会话启用的工具及其本地参数定义，按 `agy_mcp_<服务名>.<工具名>` 注册。调用由 Antigravity 的 `call_mcp_tool` 转发，沿用该 CLI 的 `mcp(服务名/工具名)` 权限规则，也会在执行前确认工具仍启用。工具已禁用或 CLI 未提供参数定义时，不会注册。重启桥接可重新发现工具。[Antigravity MCP 工具加载文档](https://antigravity.google/docs/cli/mcp/)
+
+### 会话与任务
+
 | MCP 工具 | 用途 |
 | --- | --- |
 | `antigravity_status` | 查询本机 `agy` 版本和工作目录 |

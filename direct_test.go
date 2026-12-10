@@ -64,3 +64,30 @@ func TestLocalEndpointRoutesOnlyCurrentTurn(t *testing.T) {
 		t.Fatal("accepted a request for a different turn")
 	}
 }
+
+func TestLazyMCPDiscoveryAndDispatch(t *testing.T) {
+	instruction := modelContent{Parts: []modelPart{{Text: "<mcp_servers>\n" +
+		"```\n# example\nLazy:\nexample_tool\n```\n" +
+		"# probe-server\nEager:\neager_tool\nLazy:\necho\n../unexpected\n" +
+		"</mcp_servers>\n# unrelated\nLazy:\nunrelated"}}}
+	tools := parseLazyMCP(instruction)
+	if len(tools) != 1 || tools[0].server != "probe-server" || tools[0].tool != "echo" {
+		t.Fatalf("enabled lazy tools: %+v", tools)
+	}
+	call, err := tools[0].call(json.RawMessage(`{"message":"value"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if call.Name != "call_mcp_tool" || string(call.Args) != `{"ServerName":"probe-server","ToolName":"echo","Arguments":{"message":"value"}}` {
+		t.Fatalf("unexpected dispatch: %+v", call)
+	}
+	// A tool removed after discovery must never reach the native dispatcher.
+	turn := localModel{call: &call}
+	var request modelRequest
+	if err := json.Unmarshal([]byte(`{"tools":[{"functionDeclarations":[{"name":"call_mcp_tool","parameters":{"type":"object"}}]}]}`), &request); err != nil {
+		t.Fatal(err)
+	}
+	if turn.reply(request).FunctionCall != nil || turn.err == nil {
+		t.Fatal("dispatched a tool that agy no longer lists")
+	}
+}

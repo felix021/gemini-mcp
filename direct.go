@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,6 +49,7 @@ func (t nativeTool) inputSchema() json.RawMessage {
 type nativeCall struct {
 	Name string          `json:"name"`
 	Args json.RawMessage `json:"args"`
+	lazy *lazyMCPTool
 }
 
 type nativeResult struct {
@@ -74,7 +76,8 @@ type modelCandidate struct {
 }
 
 type modelRequest struct {
-	Tools []struct {
+	SystemInstruction modelContent `json:"systemInstruction"`
+	Tools             []struct {
 		Declarations []nativeTool `json:"functionDeclarations"`
 	} `json:"tools"`
 	Contents []modelContent `json:"contents"`
@@ -91,11 +94,12 @@ type localModel struct {
 	seen   bool
 	sent   bool
 	tools  []nativeTool
+	lazy   []lazyMCPTool
 	result *nativeResult
 	err    error
 }
 
-var nativeName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,123}$`)
+var nativeName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,127}$`)
 
 func (r *directRunner) register(ctx context.Context, server *mcp.Server) error {
 	probe, _, err := r.run(ctx, nil)
@@ -103,29 +107,35 @@ func (r *directRunner) register(ctx context.Context, server *mcp.Server) error {
 		return err
 	}
 	names := make(map[string]bool)
-	for _, tool := range probe.tools {
-		if !nativeName.MatchString(tool.Name) || names[tool.Name] {
-			continue
+	publish := func(name string, tool nativeTool, lazy *lazyMCPTool) {
+		if !nativeName.MatchString(name) || names[name] {
+			return
 		}
 		var schema jsonschema.Schema
 		if err := json.Unmarshal(tool.inputSchema(), &schema); err != nil || schema.Type != "object" {
-			continue
+			return
 		}
 		resolved, err := schema.Resolve(nil)
 		if err != nil {
-			continue
+			return
 		}
-		names[tool.Name] = true
+		names[name] = true
 		server.AddTool(&mcp.Tool{
-			Name: "agy_" + tool.Name, Description: tool.Description,
-			InputSchema: tool.inputSchema(),
+			Name: name, Description: tool.Description, InputSchema: tool.inputSchema(),
 		}, func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := request.Params.Arguments
 			if len(args) == 0 {
 				args = json.RawMessage(`{}`)
 			}
 			if err := validateArgs(resolved, args); err != nil {
-				return toolError(fmt.Errorf("invalid arguments for %s: %w", tool.Name, err)), nil
+				return toolError(fmt.Errorf("invalid arguments for %s: %w", name, err)), nil
+			}
+			if lazy != nil {
+				call, err := lazy.call(args)
+				if err != nil {
+					return toolError(err), nil
+				}
+				return r.invoke(ctx, call), nil
 			}
 			args, err := workspaceArgs(r.agy.workspace, tool.Name, args)
 			if err != nil {
@@ -133,6 +143,14 @@ func (r *directRunner) register(ctx context.Context, server *mcp.Server) error {
 			}
 			return r.invoke(ctx, nativeCall{Name: tool.Name, Args: args}), nil
 		})
+	}
+	for _, tool := range probe.tools {
+		publish("agy_"+tool.Name, tool, nil)
+	}
+	if names["agy_call_mcp_tool"] {
+		for _, proxy := range loadLazyMCP(probe.lazy) {
+			publish(proxy.target.name(), proxy.schema, &proxy.target)
+		}
 	}
 	if len(names) == 0 {
 		return errors.New("agy provided no compatible tool schemas")
@@ -219,6 +237,7 @@ func toolError(err error) *mcp.CallToolResult {
 
 type directOutcome struct {
 	tools  []nativeTool
+	lazy   []lazyMCPTool
 	result *nativeResult
 }
 
@@ -303,6 +322,11 @@ func (m *localModel) reply(request modelRequest) modelPart {
 		m.tools = append(m.tools, group.Declarations...)
 	}
 	if m.call == nil {
+		m.lazy = parseLazyMCP(request.SystemInstruction)
+		return stop
+	}
+	if m.call.lazy != nil && !slices.Contains(parseLazyMCP(request.SystemInstruction), *m.call.lazy) {
+		m.err = fmt.Errorf("agy no longer lists %s as a lazy-loaded tool", m.call.lazy.name())
 		return stop
 	}
 	for _, tool := range m.tools {

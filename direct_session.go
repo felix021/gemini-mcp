@@ -180,7 +180,7 @@ func (r *directRunner) run(ctx context.Context, call *nativeCall) (directOutcome
 	}
 	turn.mu.Lock()
 	defer turn.mu.Unlock()
-	outcome := directOutcome{tools: turn.tools, result: turn.result}
+	outcome := directOutcome{tools: turn.tools, lazy: turn.lazy, result: turn.result}
 	if runErr != nil {
 		return outcome, trace, runErr
 	}
